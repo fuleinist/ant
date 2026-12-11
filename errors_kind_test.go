@@ -175,6 +175,7 @@ func TestErrorKindString(t *testing.T) {
 // A slog line shows the kind's name, which is the case issue 482 reports.
 func TestErrorKindInLogLine(t *testing.T) {
 	var line bytes.Buffer
+
 	logger := slog.New(slog.NewTextHandler(&line, nil))
 
 	logger.Error("request failed", "kind", ant.KindOf(ant.ErrPaging), "err", ant.ErrPaging)

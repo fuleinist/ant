@@ -1247,7 +1247,8 @@ func (t *Table[T]) insertBatch(
 }
 
 // InsertFrom inserts the rows of a projection, and returns how many. The
-// projection's mappings name the columns:
+// projection's mappings name the columns. Automatic timestamps, the initial
+// version, and the discriminator are filled when their mapping is omitted.
 //
 //	db.Archive.InsertFrom(ctx, ant.Project[Archive](db.Posts.Where(old),
 //		ant.Into(&Archives.Title, &Posts.Title)))
@@ -1286,7 +1287,7 @@ func (t *Table[T]) InsertFrom(
 		return 0, ErrNoColumns
 	}
 
-	stmt := &qb.Insert{Table: model.Table, From: rows.statement(rows.columns)}
+	stmt := &qb.Insert{Table: model.Table}
 
 	for _, c := range rows.columns {
 		stmt.Columns = append(stmt.Columns, c.Alias)
@@ -1296,14 +1297,25 @@ func (t *Table[T]) InsertFrom(
 		return 0, err
 	}
 
+	now := t.state.settings.timestamp()
+
 	if o.conflict != nil {
-		clause, err := o.conflict.clause(model, t.state.settings.timestamp(), nil, stmt.Columns)
+		clause, err := o.conflict.clause(model, now, nil, stmt.Columns)
 		if err != nil {
 			return 0, err
 		}
 
 		stmt.Conflict = clause
 	}
+
+	columns := slices.Clip(rows.columns)
+
+	for _, field := range maintainedInsert(model, stmt.Columns, now) {
+		stmt.Columns = append(stmt.Columns, field.Column)
+		columns = append(columns, qb.Selected{Value: field.Value, Alias: field.Column})
+	}
+
+	stmt.From = rows.statement(columns)
 
 	return t.state.run(ctx, stmt)
 }

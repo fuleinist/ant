@@ -467,11 +467,13 @@ type Relation struct {
 	// struct it embeds, whose relations it inherits.
 	Declarer reflect.Type
 
-	ForeignKey *Field // set by configuration, on either side
-	References *Field // set by configuration
-	OnDelete   Action
-	OnUpdate   Action
-	Pivot      *Pivot // set for many-to-many, by configuration
+	// ExplicitHasOne selects the target side when both models are the same.
+	ExplicitHasOne bool
+	ForeignKey     *Field // set by configuration, on either side
+	References     *Field // set by configuration
+	OnDelete       Action
+	OnUpdate       Action
+	Pivot          *Pivot // set for many-to-many, by configuration
 
 	// ConstraintName, NoForeignKey, and NoIndex shape what migrations declare.
 	ConstraintName string
@@ -621,15 +623,17 @@ func (r *Relation) resolve() (Link, error) {
 		}, nil
 	}
 
+	selfHasOne := r.ExplicitHasOne && r.Owner == target
+
 	if fk := r.ForeignKey; fk != nil {
-		if r.Kind == One && r.Owner.Has(fk) {
+		if r.Kind == One && !selfHasOne && r.Owner.Has(fk) {
 			return parent(fk)
 		}
 
 		return child(fk)
 	}
 
-	if r.Kind == One {
+	if r.Kind == One && !selfHasOne {
 		if fk := r.Owner.field(r.Name + "ID"); fk != nil {
 			return parent(fk)
 		}
@@ -1798,7 +1802,16 @@ func signedInt(k reflect.Kind) bool {
 func walk(m *Model, t reflect.Type, offset uintptr, prefix, columnPrefix, jsonPrefix string) error {
 	for sf := range t.Fields() {
 		tag, tagErr := parseTag(sf.Tag.Get("ant"), sf.Name)
-		if !sf.IsExported() || tag.skip {
+
+		// An embedded struct promotes its exported fields even when its own type
+		// is unexported, so they are mapped as encoding/json maps them (#388).
+		// An embedded pointer to one is not skipped either, so fieldError refuses
+		// it as it does an exported one.
+		promotes := sf.Anonymous &&
+			(sf.Type.Kind() == reflect.Struct && !IsValue(sf.Type) ||
+				sf.Type.Kind() == reflect.Pointer && isModel(sf.Type.Elem()))
+
+		if !sf.IsExported() && !promotes || tag.skip {
 			continue
 		}
 

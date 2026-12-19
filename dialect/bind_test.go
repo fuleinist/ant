@@ -429,16 +429,22 @@ func TestBindStringEscapes(t *testing.T) {
 			bound: []any{30},
 		},
 		{
-			name:  "custom dialect with BackslashEscapes reads backslash quotes",
-			d:     syntaxDialect{Dialect: sqlite.Dialect, syntax: &dialect.Syntax{BackslashEscapes: true}},
+			name: "custom dialect with BackslashEscapes reads backslash quotes",
+			d: syntaxDialect{
+				Dialect: sqlite.Dialect,
+				syntax:  &dialect.Syntax{BackslashEscapes: true},
+			},
 			in:    `SELECT * FROM users WHERE name <> 'it\'s' AND age = @age`,
 			args:  []any{age},
 			want:  `SELECT * FROM users WHERE name <> 'it\'s' AND age = ?`,
 			bound: []any{30},
 		},
 		{
-			name:  "custom dialect with EStringBackslashEscapes reads E strings",
-			d:     syntaxDialect{Dialect: sqlite.Dialect, syntax: &dialect.Syntax{EStringBackslashEscapes: true}},
+			name: "custom dialect with EStringBackslashEscapes reads E strings",
+			d: syntaxDialect{
+				Dialect: sqlite.Dialect,
+				syntax:  &dialect.Syntax{EStringBackslashEscapes: true},
+			},
 			in:    `SELECT * FROM users WHERE name <> E'O\'Brien' AND age = ?`,
 			args:  []any{30},
 			want:  `SELECT * FROM users WHERE name <> E'O\'Brien' AND age = ?`,

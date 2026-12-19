@@ -186,6 +186,12 @@ type Syntax struct {
 	// '...' keeps the standard reading, where a backslash is an ordinary
 	// character.
 	EStringBackslashEscapes bool
+	// BindInt8AsInt64 rewrites a Go int8 bound value (and a named type whose
+	// kind is int8) to int64 before the driver sees it. go-mssqldb encodes a
+	// one-byte int as an unsigned tinyint byte, so a negative value wraps
+	// (-5 becomes 251) even though ant maps int8 to a signed smallint column.
+	// int16 and wider encode with a signed width and are unaffected.
+	BindInt8AsInt64 bool
 }
 
 // Lacks reports whether the database is missing f.

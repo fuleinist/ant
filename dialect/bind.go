@@ -726,9 +726,10 @@ type stringEscapes uint8
 
 const (
 	noBackslashEscapes stringEscapes = iota
-	// backslashInQuotes treats a backslash as an escape inside '...' and "..."
-	// (MySQL and MariaDB). The client cannot see sql_mode (NO_BACKSLASH_ESCAPES),
-	// so backslash escapes are assumed, matching the MySQL statement splitter.
+	// backslashInQuotes treats a backslash as an escape inside '...' and "...",
+	// as MySQL and MariaDB do with the default sql_mode. Under
+	// NO_BACKSLASH_ESCAPES, SELECT 'C:\', @a bound before and now fails with
+	// does not use argument "a". That is a documented limit.
 	backslashInQuotes
 	// backslashInEStrings treats a backslash as an escape inside E'...' and
 	// e'...' strings (PostgreSQL).
@@ -740,10 +741,12 @@ func escapesFor(d Dialect) stringEscapes {
 		return noBackslashEscapes
 	}
 
-	switch d.Name() {
-	case "mysql", "mariadb":
+	s := SyntaxOf(d)
+
+	switch {
+	case s.BackslashEscapes:
 		return backslashInQuotes
-	case "postgres":
+	case s.EStringBackslashEscapes:
 		return backslashInEStrings
 	default:
 		return noBackslashEscapes
@@ -758,9 +761,7 @@ func skipQuoted(q string, i int, esc stringEscapes) int {
 	switch {
 	case rest[0] == '\'', rest[0] == '"':
 		backslash := esc == backslashInQuotes ||
-			esc == backslashInEStrings && rest[0] == '\'' &&
-				i > 0 && (q[i-1] == 'E' || q[i-1] == 'e') &&
-				(i == 1 || !isNameByte(q[i-2], false))
+			esc == backslashInEStrings && rest[0] == '\'' && eStringPrefix(q, i)
 
 		for j := 1; j < len(rest); j++ {
 			switch {
@@ -805,4 +806,21 @@ func skipQuoted(q string, i int, esc stringEscapes) int {
 	}
 
 	return i
+}
+
+// eStringPrefix reports whether the quote at i follows a standalone E or e.
+// The byte before the E must be ASCII, not a dollar sign and not a name byte,
+// so a longer identifier or a dollar-quote tag does not read as an E-string.
+func eStringPrefix(q string, i int) bool {
+	if i == 0 || q[i-1] != 'E' && q[i-1] != 'e' {
+		return false
+	}
+
+	if i == 1 {
+		return true
+	}
+
+	c := q[i-2]
+
+	return c < 0x80 && c != '$' && !isNameByte(c, false)
 }

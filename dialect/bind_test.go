@@ -14,6 +14,13 @@ import (
 	"github.com/skudra-go/ant/qb"
 )
 
+type syntaxDialect struct {
+	dialect.Dialect
+	syntax *dialect.Syntax
+}
+
+func (d syntaxDialect) Syntax() *dialect.Syntax { return d.syntax }
+
 func TestBind(t *testing.T) {
 	age, name := sql.Named("age", 18), sql.Named("name", "x")
 
@@ -421,6 +428,38 @@ func TestBindStringEscapes(t *testing.T) {
 			want:  `SELECT * FROM users WHERE path = 'C:\' AND age = @p1`,
 			bound: []any{30},
 		},
+		{
+			name:  "custom dialect with BackslashEscapes reads backslash quotes",
+			d:     syntaxDialect{Dialect: sqlite.Dialect, syntax: &dialect.Syntax{BackslashEscapes: true}},
+			in:    `SELECT * FROM users WHERE name <> 'it\'s' AND age = @age`,
+			args:  []any{age},
+			want:  `SELECT * FROM users WHERE name <> 'it\'s' AND age = ?`,
+			bound: []any{30},
+		},
+		{
+			name:  "custom dialect with EStringBackslashEscapes reads E strings",
+			d:     syntaxDialect{Dialect: sqlite.Dialect, syntax: &dialect.Syntax{EStringBackslashEscapes: true}},
+			in:    `SELECT * FROM users WHERE name <> E'O\'Brien' AND age = ?`,
+			args:  []any{30},
+			want:  `SELECT * FROM users WHERE name <> E'O\'Brien' AND age = ?`,
+			bound: []any{30},
+		},
+		{
+			name:  "postgres dollar-E is not an E string",
+			d:     postgres.Dialect,
+			in:    `SELECT * FROM users WHERE name <> $E'it\'s' AND age = ?`,
+			args:  []any{30},
+			want:  `SELECT * FROM users WHERE name <> $E'it\'s' AND age = ?`,
+			bound: []any{30},
+		},
+		{
+			name:  "postgres non-ASCII letter-E is not an E string",
+			d:     postgres.Dialect,
+			in:    "SELECT * FROM users WHERE name <> \xc3\xa9E'it\\'s' AND age = ?",
+			args:  []any{30},
+			want:  "SELECT * FROM users WHERE name <> \xc3\xa9E'it\\'s' AND age = ?",
+			bound: []any{30},
+		},
 	}
 
 	for _, c := range cases {
@@ -450,6 +489,17 @@ func TestBindStringEscapes(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("wrapped mysql without the syntax flag uses no escapes", func(t *testing.T) {
+		_, _, err := dialect.Bind(
+			syntaxDialect{Dialect: mysql.Dialect, syntax: &dialect.Syntax{}},
+			`SELECT * FROM users WHERE name <> 'it\'s' AND age = @age`,
+			[]any{age},
+		)
+		if err == nil {
+			t.Error("want an error because @age sits inside the second quote")
+		}
+	})
 
 	// Fragment rendering uses the same escape rule as Bind.
 	fragments := []struct {

@@ -19,6 +19,7 @@ func TestRawArgumentAfterEscapedQuote(t *testing.T) {
 		ctx := t.Context()
 
 		quoted := `'it''s'`
+
 		switch target.Name {
 		case "mysql", "mariadb":
 			quoted = `'it\'s'`
